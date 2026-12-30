@@ -147,3 +147,30 @@ func TestNewAppSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestPreAudioConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte("{\"Active\":\"Old\",\"Profiles\":[{\"Name\":\"Old\",\"Brightness\":0.4}]}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil || c.Current().Brightness != 0.4 || c.Current().Audio != NewProfile("").Audio {
+		t.Fatalf("migration %v %+v", err, c)
+	}
+}
+
+func TestSpeakerLevelRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for _, level := range []byte{0, 10, 20, 40, 79, 255} {
+		c := Default()
+		c.Current().Audio.SpeakerVolume = level
+		c.Current().Audio.HeadsetVolume = 79
+		if err := c.Save(path); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil || got.Current().Audio.SpeakerVolume != min(level, 79) || got.Current().Audio.HeadsetVolume != 20 {
+			t.Fatal(level, got.Current().Audio, err)
+		}
+	}
+}

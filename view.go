@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"stikku/internal/audio"
 	"stikku/internal/engine"
 	"stikku/internal/gamepad"
 	"stikku/internal/require"
@@ -19,6 +20,7 @@ const (
 	controlTab = 2
 	keysTab    = 3
 	settingTab = 4
+	audioTab   = 5
 )
 
 // app is what the window shows. The controllers and the engine are polled,
@@ -38,34 +40,41 @@ type app struct {
 	found     *ui.Signal[found]
 	// installing is whether a driver is being installed; installed tells of
 	// the last one.
-	installing *ui.Signal[bool]
-	installed  *ui.Signal[installNote]
-	confirming *ui.Signal[int]    // the driver to remove if the user is sure, or -1
-	measured   *ui.Signal[string] // what measuring the motors tells
-	leave      func()             // drops edits not saved; for any goroutine once shown
-	notice     string             // a problem to show from the start
+	installing    *ui.Signal[bool]
+	installed     *ui.Signal[installNote]
+	confirming    *ui.Signal[int]    // the driver to remove if the user is sure, or -1
+	measured      *ui.Signal[string] // what measuring the motors tells
+	leave         func()             // drops edits not saved; for any goroutine once shown
+	audioState    *ui.Signal[[gamepad.MaxPlayers]audioStatus]
+	cables        *ui.Signal[cableList]
+	cablesLoading *ui.Signal[bool]
+	notice        string // a problem to show from the start
 }
 
 // deps is what the window reaches outside itself, replaced in tests.
 type deps struct {
-	latest       func() gamepad.View
-	engineStatus func() engine.Status
-	testRumble   func(player int)
-	calibrate    func(player int) (large, small engine.Motor, err error)
-	setLogin     func(bool) error
-	disconnect   func(address uint64) error
-	check        func() require.Report
-	setTheme     func(string)
-	openData     func() error
-	uninstall    func(need int) (restart bool, err error)
-	install      func(need int, progress func(percent int)) (restart bool, err error)
-	version      string
+	latest          func() gamepad.View
+	engineStatus    func() engine.Status
+	testRumble      func(player int)
+	calibrate       func(player int) (large, small engine.Motor, err error)
+	setLogin        func(bool) error
+	disconnect      func(address uint64) error
+	check           func() require.Report
+	setTheme        func(string)
+	openData        func() error
+	uninstall       func(need int) (restart bool, err error)
+	install         func(need int, progress func(percent int)) (restart bool, err error)
+	version         string
+	audio           *controllerAudio
+	listAudioCables func() ([]audio.CableEndpoint, error)
 }
 
 func newApp(d deps, f *form) *app {
 	a := &app{deps: d, form: f, tab: ui.NewSignal(0), chosen: ui.NewSignal(0),
 		problem: ui.NewSignal(""), measuring: ui.NewSignal(false), found: ui.NewSignal(found{}),
 		installing: ui.NewSignal(false), installed: ui.NewSignal(installNote{}), confirming: ui.NewSignal(-1), measured: ui.NewSignal(""),
+		audioState: ui.NewSignal([gamepad.MaxPlayers]audioStatus{}),
+		cables:     ui.NewSignalFunc(cableList{}, sameCableList), cablesLoading: ui.NewSignal(false),
 		snap: ui.NewSignal(d.latest()), status: ui.NewSignal(d.engineStatus())}
 	for i := range a.busy {
 		a.busy[i] = ui.NewSignal(false)
@@ -105,17 +114,23 @@ func (a *app) poll() {
 		defer t.Stop()
 		var last gamepad.View
 		var lastStatus engine.Status
+		var lastAudio [gamepad.MaxPlayers]audioStatus
 		for {
 			select {
 			case <-stop:
 				return
 			case <-t.C:
 				n, st := a.latest(), a.engineStatus()
-				if n != last || st != lastStatus {
-					last, lastStatus = n, st
+				var currentAudio [gamepad.MaxPlayers]audioStatus
+				if a.audio != nil {
+					currentAudio = a.audio.status()
+				}
+				if n != last || st != lastStatus || currentAudio != lastAudio {
+					last, lastStatus, lastAudio = n, st, currentAudio
 					c.Post(func() {
 						a.snap.Set(n)
 						a.status.Set(st)
+						a.audioState.Set(currentAudio)
 					})
 				}
 			}
@@ -134,6 +149,17 @@ func (a *app) view() {
 		return target{v.Players[i].ID(), i}
 	})
 	a.form.appWatch(a.setTheme)
+	ui.Watch(func() string {
+		_, n := a.selectedAudioPlayer()
+		if a.tab.Get() != audioTab || !n.Connected || n.Kind != gamepad.DualShock4 || n.Transport != gamepad.Bluetooth || a.form.audioMode.Get() != 1 || a.form.audioCable.Get() != "" {
+			return ""
+		}
+		return a.selectedCable()
+	}, func(id, _ string) {
+		if id != "" {
+			a.form.audioCable.Set(id)
+		}
+	})
 	ui.Watch(func() int { return shown(a.snap.Get(), a.chosen.Get()) }, func(_, _ int) {
 		if !a.measuring.Peek() {
 			a.measured.Set("")
@@ -142,7 +168,10 @@ func (a *app) view() {
 	c := ui.Current()
 	a.leave = func() { c.Post(func() { a.form.reset(); a.form.appReset() }) }
 	ui.Watch(a.tab.Get, func(tab, _ int) {
-		if tab != controlTab && tab != keysTab {
+		if tab == audioTab {
+			a.refreshCables()
+		}
+		if tab != controlTab && tab != keysTab && tab != audioTab {
 			a.form.reset()
 		}
 		if tab != settingTab {
@@ -157,7 +186,7 @@ func (a *app) view() {
 			ui.Text(a.notice).Style(danger)
 		}
 		tabs(a.tab)
-		ui.TabPanels(a.tab, a.listPane, a.monitorPane, a.controlPane, a.keysPane, a.settingsPane)
+		ui.TabPanels(a.tab, a.listPane, a.monitorPane, a.controlPane, a.keysPane, a.settingsPane, a.audioPane)
 	})
 }
 

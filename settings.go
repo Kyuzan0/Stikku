@@ -33,23 +33,28 @@ type form struct {
 	target  target
 	rev     *ui.Signal[int] // counts changes of the controllers' settings
 
-	profiles                     *ui.Signal[[]string]
-	profile, saveAs, saveErr     *ui.Signal[string]
-	nick                         *ui.Signal[string]
-	pulse, small                 *ui.Signal[bool] // which motors pulse
-	saver                        *ui.Signal[bool]
-	saveBelow, idle              *ui.Signal[float64]
-	color                        *ui.Signal[s.Color]
-	bright, rumble               *ui.Signal[float64]
-	left, right, trigger         *ui.Signal[float64]
-	keys                         [pad.Buttons]*ui.Signal[string]
-	emulate, hide, tray, battery *ui.Signal[bool]
-	low                          *ui.Signal[float64]
-	theme                        *ui.Signal[int]
-	appDirty                     *ui.Signal[bool] // the app's own settings are edited
-	login                        *ui.Signal[bool]
-	loginErr                     *ui.Signal[string]
-	loginNow                     bool // what Windows has
+	profiles                        *ui.Signal[[]string]
+	profile, saveAs, saveErr        *ui.Signal[string]
+	nick                            *ui.Signal[string]
+	pulse, small                    *ui.Signal[bool] // which motors pulse
+	saver                           *ui.Signal[bool]
+	saveBelow, idle                 *ui.Signal[float64]
+	color                           *ui.Signal[s.Color]
+	bright, rumble                  *ui.Signal[float64]
+	left, right, trigger            *ui.Signal[float64]
+	keys                            [pad.Buttons]*ui.Signal[string]
+	emulate, hide, tray, battery    *ui.Signal[bool]
+	low                             *ui.Signal[float64]
+	theme                           *ui.Signal[int]
+	appDirty                        *ui.Signal[bool] // the app's own settings are edited
+	login                           *ui.Signal[bool]
+	loginErr                        *ui.Signal[string]
+	speakerVolume, headsetVolume    *ui.Signal[float64]
+	audioOutput, audioSource        *ui.Signal[string]
+	audioNotifications, audioResume *ui.Signal[bool]
+	audioMode                       *ui.Signal[int]
+	audioCable                      *ui.Signal[string]
+	loginNow                        bool // what Windows has
 }
 
 func newForm(c config.Config, login bool, changed, preview func(config.Config)) *form {
@@ -65,6 +70,10 @@ func newForm(c config.Config, login bool, changed, preview func(config.Config)) 
 		emulate: ui.NewSignal(c.Emulate), hide: ui.NewSignal(c.Hide),
 		tray: ui.NewSignal(c.CloseToTray), battery: ui.NewSignal(c.LowBattery),
 		low: ui.NewSignal(0.0), theme: ui.NewSignal(0), appDirty: ui.NewSignal(false),
+		speakerVolume: ui.NewSignal(10.0), headsetVolume: ui.NewSignal(10.0),
+		audioOutput: ui.NewSignal(audioOutputNames[0]), audioSource: ui.NewSignal(audioSourceNames[0]),
+		audioNotifications: ui.NewSignal(false), audioResume: ui.NewSignal(false),
+		audioMode: ui.NewSignal(0), audioCable: ui.NewSignal(""),
 		login: ui.NewSignal(login), loginErr: ui.NewSignal(""), loginNow: login,
 	}
 	for i := range f.keys {
@@ -78,6 +87,21 @@ func newForm(c config.Config, login bool, changed, preview func(config.Config)) 
 func (f *form) show(p config.Profile) {
 	percent := func(v float64) float64 { return math.Round(v * 100) }
 	f.nick.Set(p.Name)
+	f.speakerVolume.Set(float64(p.Audio.SpeakerVolume))
+	f.headsetVolume.Set(float64(p.Audio.HeadsetVolume))
+	index := max(0, slices.Index(audioOutputValues, p.Audio.Output))
+	f.audioOutput.Set(audioOutputNames[index])
+	f.audioSource.Set(audioSourceNames[0])
+	if p.Audio.Communications {
+		f.audioSource.Set(audioSourceNames[1])
+	}
+	f.audioNotifications.Set(p.Audio.Notifications)
+	f.audioResume.Set(p.Audio.Resume)
+	f.audioMode.Set(0)
+	if p.Audio.WindowsOutput {
+		f.audioMode.Set(1)
+	}
+	f.audioCable.Set(p.Audio.CableID)
 	f.color.Set(s.RGB(p.Color[0], p.Color[1], p.Color[2]))
 	f.bright.Set(percent(p.Brightness))
 	f.rumble.Set(percent(p.Rumble))
@@ -102,7 +126,8 @@ func (f *form) read() config.Profile {
 		Brightness: f.bright.Get() / 100, Rumble: f.rumble.Get() / 100,
 		LeftDeadzone: f.left.Get() / 100, RightDeadzone: f.right.Get() / 100,
 		TriggerDeadzone: f.trigger.Get() / 100, Pulse: f.pulse.Get(), PulseSmall: f.small.Get(),
-		Save: f.saver.Get(), SaveBelow: f.saveBelow.Get() / 100, IdleMinutes: f.idle.Get(),
+		Audio: f.readAudio(),
+		Save:  f.saver.Get(), SaveBelow: f.saveBelow.Get() / 100, IdleMinutes: f.idle.Get(),
 	}
 	for i := range f.keys {
 		p.Map[i] = pad.Target(f.keys[i].Get())
@@ -311,7 +336,20 @@ func percent(label string, v *ui.Signal[float64], hi float64) {
 func slider(label string, v *ui.Signal[float64], lo, hi, step float64, text func(float64) string) {
 	ui.Row().Style(line).Children(func() {
 		ui.Text(label).Style(s.Width(150))
-		ui.StepSlider(v, lo, hi, step).Label(label).Style(s.Grow(1), s.Width(0))
+		if step > 0 && (hi-lo)/step >= 61 {
+			// MyGo omits ticks above 61 positions. Match its 20px thumb
+			// and the headset's 21 marks without changing keyboard steps.
+			ui.Column().Style(s.Grow(1), s.Width(0), s.Height(28)).Draw(func(p *ui.Painter, r ui.Rect) {
+				for i := 0; i <= 20; i++ {
+					x := r.X + 10 + (r.W-20)*float32(i)/20
+					p.Fill(ui.Rect{X: x - 0.5, Y: r.Y + 22, W: 1, H: 6}, s.Palette.TextMuted.Alpha(0.6), 0)
+				}
+			}).Children(func() {
+				ui.StepSlider(v, lo, hi, step).Label(label).Style(s.Width(s.Fill), s.Height(28))
+			})
+		} else {
+			ui.StepSlider(v, lo, hi, step).Label(label).Style(s.Grow(1), s.Width(0))
+		}
 		ui.Text(func() string { return text(v.Get()) }).Style(s.Width(64), s.TextAlign(s.End))
 	})
 }
@@ -472,4 +510,14 @@ func (a *app) keysPane() {
 		}
 		ui.Show(a.driven, nil, native)
 	})
+}
+
+func (f *form) readAudio() config.Audio {
+	index := max(0, slices.Index(audioOutputNames, f.audioOutput.Get()))
+	return config.Audio{
+		SpeakerVolume: uint8(f.speakerVolume.Get()), HeadsetVolume: uint8(f.headsetVolume.Get()),
+		Output: audioOutputValues[index], Communications: f.audioSource.Get() == audioSourceNames[1],
+		Notifications: f.audioNotifications.Get(), Resume: f.audioResume.Get(),
+		WindowsOutput: f.audioMode.Get() == 1, CableID: f.audioCable.Get(),
+	}
 }

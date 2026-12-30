@@ -9,12 +9,14 @@ import (
 	"strings"
 	"unsafe"
 
+	"stikku/internal/audio"
 	"stikku/internal/gamepad"
 	"stikku/internal/hidhide"
 	"stikku/internal/setup"
 	"stikku/internal/vigem"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // State is that of a driver.
@@ -32,6 +34,9 @@ type Report struct {
 	XInput         bool   // Windows can read Xbox controllers
 	Bluetooth      bool   // there is a radio, and it is on
 	ViGEm, HidHide State
+	VBCable        State
+	VBCableError   string
+	VBCableVersion string
 	// What is installed of the two, to update or remove.
 	ViGEmProduct, HidHideProduct setup.Product
 	Conflict                     string // a running program that drives controllers too
@@ -47,6 +52,15 @@ func Check() Report {
 	// Its tool is what hides, so without that the driver is of no use.
 	r.HidHide = stateOf(installed || hidhide.Installed(), running && hidhide.Installed())
 	r.ViGEmProduct, r.HidHideProduct = setup.ViGEmBus.Installed(), setup.HidHide.Installed()
+	cableInstalled, _ := service("VBAudioVACMME")
+	if cableInstalled {
+		r.VBCableVersion = cableVersion()
+	}
+	cables, err := audio.CableOutputs()
+	r.VBCable = stateOf(cableInstalled, len(cables) != 0)
+	if err != nil {
+		r.VBCableError = err.Error()
+	}
 	r.Conflict = conflict(processes())
 	return r
 }
@@ -117,4 +131,27 @@ func processes() (names []string) {
 		names = append(names, windows.UTF16ToString(e.ExeFile[:]))
 	}
 	return names
+}
+
+// Follow the service's PnP instance to its driver class entry.
+func cableVersion() string {
+	read := func(path, name string) string {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+		if err != nil {
+			return ""
+		}
+		defer k.Close()
+		v, _, _ := k.GetStringValue(name)
+		return v
+	}
+	const root = "SYSTEM\\CurrentControlSet\\"
+	instance := read(root+"Services\\VBAudioVACMME\\Enum", "0")
+	if instance == "" {
+		return ""
+	}
+	driver := read(root+"Enum\\"+instance, "Driver")
+	if driver == "" {
+		return ""
+	}
+	return read(root+"Control\\Class\\"+driver, "DriverVersion")
 }

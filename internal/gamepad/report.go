@@ -95,6 +95,8 @@ type State struct {
 	Buttons        Button
 	Touch          [2]Touch
 	Battery        Battery
+	Headphones     bool // DS4 jack presence in a full HID report
+	HeadsetMic     bool
 	Motion         [3]int16 // of the accelerometer; only for OnState
 	// Full is false for the short Bluetooth report, which has no battery
 	// or touchpad.
@@ -161,6 +163,8 @@ func parseFull(d []byte) (State, error) {
 	s := parseBasic(d)
 	s.Full = true
 	s.Battery = parseBattery(d[29])
+	s.Headphones = d[29]&0x20 != 0
+	s.HeadsetMic = d[29]&0x40 != 0
 	for i := range s.Motion {
 		s.Motion[i] = int16(binary.LittleEndian.Uint16(d[18+2*i:]))
 	}

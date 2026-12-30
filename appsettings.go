@@ -16,6 +16,7 @@ import (
 const (
 	vigemURL   = "https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0"
 	hidhideURL = "https://github.com/nefarius/HidHide/releases/latest"
+	vbCableURL = "https://vb-audio.com/Cable/"
 )
 
 // themes are config.Config's, in the order offered.
@@ -154,15 +155,18 @@ func driverNeed(st require.State, used bool, what string) need {
 	return n
 }
 
-const needs = 4
+const (
+	cableNeed = 4
+	needs     = 5
+)
 
-var needNames = [needs]string{"Windows", "Bluetooth", "ViGEmBus", "HidHide"}
+var needNames = [needs]string{"Windows", "Bluetooth", "ViGEmBus", "HidHide", "VB-CABLE"}
 
 // drivers are the needs that can be installed.
 var drivers = map[int]setup.Package{2: setup.ViGEmBus, 3: setup.HidHide}
 
 // needPages are the official pages of what can be installed.
-var needPages = [needs]string{2: vigemURL, 3: hidhideURL}
+var needPages = [needs]string{2: vigemURL, 3: hidhideURL, cableNeed: vbCableURL}
 
 // needOf tells of the need i, given which settings are on.
 func needOf(i int, r require.Report, emulate, hide bool) need {
@@ -179,6 +183,21 @@ func needOf(i int, r require.Report, emulate, hide bool) need {
 		return need{met, "Siap", "Untuk stick tanpa kabel", false}
 	case 2:
 		return driverNeed(r.ViGEm, emulate, "Driver untuk tampil sebagai controller Xbox 360.")
+	case cableNeed:
+		purpose := "Opsional untuk mode Output Windows di tab Audio."
+		if r.VBCableVersion != "" {
+			purpose += " Driver " + r.VBCableVersion + "."
+		}
+		if r.VBCableError != "" {
+			return need{unmet, "Tidak bisa diperiksa", purpose + " " + r.VBCableError, false}
+		}
+		switch r.VBCable {
+		case require.Ready:
+			return need{met, "Siap", purpose, false}
+		case require.Stopped:
+			return need{unmet, "Belum aktif", purpose + " Setelah memasang, restart Windows. Jika sudah restart, periksa apakah CABLE Input aktif di pengaturan suara.", false}
+		}
+		return need{unmet, "Belum terpasang", purpose + " Unduh paket resmi, ekstrak ZIP, jalankan VBCABLE_Setup_x64.exe sebagai administrator, lalu restart Windows.", true}
 	}
 	return driverNeed(r.HidHide, emulate && hide, "Driver untuk menyembunyikan stick asli dari game.")
 }
@@ -194,7 +213,12 @@ func (a *app) checkAgain() {
 		defer t.Stop()
 		for {
 			r := found{true, a.check()}
-			c.Post(func() { a.found.Set(r) })
+			c.Post(func() {
+				if a.installed.Peek().i == cableNeed && a.found.Peek().VBCable != r.VBCable {
+					a.installed.Set(installNote{})
+				}
+				a.found.Set(r)
+			})
 			select {
 			case <-stop:
 				return
@@ -335,7 +359,7 @@ func (a *app) needsCard() {
 			}
 			open := 0
 			for i := range needs {
-				if get(i).grade != met {
+				if i != cableNeed && get(i).grade != met {
 					open++
 				}
 			}
@@ -376,7 +400,11 @@ func (a *app) needsCard() {
 							return detail + " Versi " + p.Version + "."
 						}).Style(muted)
 						ui.Show(func() bool { return get(i).get }, func() {
-							ui.Link("Buka halaman resmi "+name, needPages[i])
+							if i == cableNeed {
+								ui.Link("Unduh VB-CABLE", vbCableURL)
+							} else {
+								ui.Link("Buka halaman resmi "+name, needPages[i])
+							}
 						})
 						ui.Show(func() bool { n := a.installed.Get(); return n.i == i && n.text != "" }, func() {
 							ui.Text(func() string { return a.installed.Get().text }).Style(s.Dynamic(func() s.Attr {
@@ -388,10 +416,15 @@ func (a *app) needsCard() {
 						})
 					})
 					ui.Text(func() string { return get(i).status }).Style(look, s.NoWrap(true))
-					if _, ok := drivers[i]; ok {
+					if i == cableNeed {
+						a.cableButtons()
+					} else if _, ok := drivers[i]; ok {
 						a.driverButtons(i)
 					}
 				})
+				if i == cableNeed {
+					continue
+				}
 				ui.Show(func() bool { return a.confirming.Get() == i }, func() {
 					ui.Row().Style(line).Children(func() {
 						ui.Text(removeText(i)).Style(s.FontSize(13), s.Grow(1), s.Width(0))
@@ -523,5 +556,47 @@ func (a *app) settingsPane() {
 			})
 		})
 		saveBar(f.appDirty, f.appReset, func() { f.appSave(a.setLogin) })
+	})
+}
+
+const cableDownload = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+const windowsApps = "ms-settings:appsfeatures"
+
+// VB-CABLE uses the publisher's standalone setup, never the Nefarius MSI path.
+func (a *app) cableButtons() {
+	c := ui.Current()
+	report := func() require.Report { return a.found.Get().Report }
+	busy := func() bool {
+		for _, st := range a.audioState.Get() {
+			if st.Running {
+				return true
+			}
+		}
+		return false
+	}
+	open := func(url, guide string) {
+		a.confirming.Set(-1)
+		a.installed.Set(installNote{cableNeed, guide, false})
+		c.OpenURLThen(url, func(err error) {
+			if err != nil && a.installed.Peek().text == guide {
+				a.installed.Set(installNote{cableNeed, "Gagal membuka " + url + ". " + guide, true})
+			}
+		})
+	}
+	ui.Show(func() bool { return report().VBCableError == "" }, func() {
+		ui.Show(func() bool { return report().VBCable == require.Missing }, func() {
+			button(iconDownload, "Install", "Install VB-CABLE").Disabled(a.installing.Get).OnClick(func() {
+				open(cableDownload, "Ekstrak semua file ZIP. Jalankan VBCABLE_Setup_x64.exe sebagai administrator, pilih Install Driver, lalu restart Windows.")
+			})
+		}, func() {
+			ui.Show(busy, func() { ui.Text("Hentikan audio dulu.").Style(muted) }, func() {
+				button(iconDownload, "Update", "Update VB-CABLE").Disabled(a.installing.Get).OnClick(func() {
+					open(vbCableURL, "Periksa paket terbaru di situs VB-Audio. Untuk mengganti driver, unduh dan ekstrak ZIP, jalankan setup sebagai administrator, pilih Remove Driver, restart, lalu Install Driver dan restart lagi.")
+				})
+				button(iconTrash, "Uninstall", "Uninstall VB-CABLE").Disabled(a.installing.Get).OnClick(func() {
+					open(windowsApps, "Di Aplikasi terinstal, cari VB-CABLE atau VB-Audio Virtual Cable, pilih Uninstall, lalu restart. Jika tidak terdaftar, jalankan VBCABLE_Setup_x64.exe sebagai administrator dan pilih Remove Driver. Semua aplikasi yang memakai kabel ini akan terpengaruh.")
+				})
+			})
+		})
 	})
 }

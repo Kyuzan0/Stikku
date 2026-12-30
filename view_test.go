@@ -770,3 +770,57 @@ func TestUpdateAndRemoveDriver(t *testing.T) {
 		t.Error("wrong buttons after removing")
 	}
 }
+
+func TestVBCableInRequirements(t *testing.T) {
+	a, _ := testApp(func() gamepad.View { return sample() }, engine.Status{})
+	r := allReady
+	a.check = func() require.Report { return r }
+	tt := tester(t, a, settingTab)
+	a.found.Set(found{true, r})
+	tt.Advance(time.Second)
+	for _, label := range []string{"VB-CABLE", "Unduh VB-CABLE", "Belum terpasang"} {
+		if !tt.HasText(label) {
+			t.Errorf("VB-CABLE setup option missing %q", label)
+		}
+	}
+	click(t, tt, "Install VB-CABLE")
+	if !reflect.DeepEqual(tt.OpenedURLs(), []string{cableDownload}) {
+		t.Fatal(tt.OpenedURLs())
+	}
+	r.VBCable = require.Stopped
+	a.found.Set(found{true, r})
+	tt.Advance(time.Second)
+	if tt.HasText("Unduh VB-CABLE") || !tt.HasText("Belum aktif") {
+		t.Error("installed but inactive VB-CABLE should be checked or restarted")
+	}
+	click(t, tt, "Update VB-CABLE")
+	click(t, tt, "Uninstall VB-CABLE")
+	if !reflect.DeepEqual(tt.OpenedURLs(), []string{cableDownload, vbCableURL, windowsApps}) {
+		t.Fatal(tt.OpenedURLs())
+	}
+	tt.FailOpenURL(errors.New("unavailable"))
+	click(t, tt, "Uninstall VB-CABLE")
+	if !a.installed.Get().failed {
+		t.Fatal("missing Windows settings error")
+	}
+	r.VBCable = require.Ready
+	a.found.Set(found{true, r})
+	tt.Advance(time.Second)
+	if tt.HasText("Unduh VB-CABLE") || needOf(cableNeed, r, false, false).grade != met {
+		t.Error("active VB-CABLE should be ready without another installation")
+	}
+	var states [gamepad.MaxPlayers]audioStatus
+	states[0].Running = true
+	a.audioState.Set(states)
+	tt.Advance(time.Second)
+	if tt.Click("Uninstall VB-CABLE") == nil || tt.Click("Update VB-CABLE") == nil {
+		t.Fatal("active audio must block driver changes")
+	}
+	a.audioState.Set([gamepad.MaxPlayers]audioStatus{})
+	r.VBCableError = "endpoint unavailable"
+	a.found.Set(found{true, r})
+	tt.Advance(time.Second)
+	if tt.Click("Install VB-CABLE") == nil || tt.Click("Uninstall VB-CABLE") == nil {
+		t.Fatal("unknown state must not offer changes")
+	}
+}

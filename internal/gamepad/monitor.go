@@ -17,14 +17,15 @@ const Linger = 10 * time.Second
 
 // Snapshot is what is known of one controller at a moment. It is comparable.
 type Snapshot struct {
-	Connected bool
-	Kind      Kind
-	Transport Transport
-	Instance  string // the device instance ID
-	Address   uint64 // the Bluetooth address, 0 if unknown
-	State     State
-	Rate      int    // reports in the last second
-	OutputErr string // why the light bar and motors cannot be set
+	USBSpeaker bool
+	Connected  bool
+	Kind       Kind
+	Transport  Transport
+	Instance   string // the device instance ID
+	Address    uint64 // the Bluetooth address, 0 if unknown
+	State      State
+	Rate       int    // reports in the last second
+	OutputErr  string // why the light bar and motors cannot be set
 }
 
 // ID tells the controller from others, also when it connects another way,
@@ -78,6 +79,7 @@ type slot struct {
 	latest    atomic.Pointer[Snapshot]
 	output    atomic.Pointer[Output]
 	outputErr atomic.Pointer[string]
+	audio     atomic.Pointer[audioConnection]
 	wake      chan struct{}
 
 	// The rest is guarded by Monitor.mu.
@@ -270,9 +272,31 @@ func (m *Monitor) follow(ctx context.Context, d link, player int) {
 	wctx, stop := context.WithCancel(ctx)
 	written := make(chan struct{})
 	short := make(chan struct{}, 1)
+	var audio *audioConnection
+	if d, ok := d.(*device); ok && d.id.kind == DualShock4 && (d.id.transport == Bluetooth || product(d.id.instance) == "054c:09cc") {
+		audio = &audioConnection{
+			id:      (Snapshot{Address: d.id.address, Instance: d.id.instance}).ID(),
+			pending: make(chan audioRequest), done: make(chan struct{}),
+		}
+		if d.id.transport == USB {
+			audio.usbInstance = d.id.instance
+		}
+		sl.audio.Store(audio)
+	}
 	go func() {
 		defer close(written)
-		sl.write(wctx, d, short)
+		if audio != nil {
+			defer sl.audio.Store(nil)
+			defer close(audio.done)
+		}
+		if audio != nil && audio.usbInstance != "" {
+			defer func() {
+				if audio.speaker.Load() {
+					d.(*device).setUSBRoute(false)
+				}
+			}()
+		}
+		sl.write(wctx, d, short, audio)
 	}()
 	defer func() {
 		stop()
@@ -281,6 +305,7 @@ func (m *Monitor) follow(ctx context.Context, d link, player int) {
 
 	in := d.info()
 	var rate, count int
+	var headphones, mic bool
 	since, asked := time.Now(), time.Now()
 	for {
 		s, err := d.read(ctx)
@@ -289,6 +314,13 @@ func (m *Monitor) follow(ctx context.Context, d link, player int) {
 		}
 		if err != nil {
 			return
+		}
+		if in.kind == DualShock4 {
+			if s.Full {
+				headphones, mic = s.Headphones, s.HeadsetMic
+			} else {
+				s.Headphones, s.HeadsetMic = headphones, mic
+			}
 		}
 		if m.OnState != nil {
 			m.OnState(player, s)
@@ -310,6 +342,9 @@ func (m *Monitor) follow(ctx context.Context, d link, player int) {
 		if e := sl.outputErr.Load(); e != nil {
 			n.OutputErr = *e
 		}
+		if audio != nil {
+			n.USBSpeaker = audio.speaker.Load()
+		}
 		sl.latest.Store(n)
 	}
 }
@@ -317,13 +352,23 @@ func (m *Monitor) follow(ctx context.Context, d link, player int) {
 // write sends the output as it changes, and again while the motors run, as
 // the controller stops them by itself. It asks for full reports as short
 // tells, too: that may block, which must not hold up the reports.
-func (s *slot) write(ctx context.Context, d link, short <-chan struct{}) {
+func (s *slot) write(ctx context.Context, d link, short <-chan struct{}, audio *audioConnection) {
 	s.outputErr.Store(nil)
 	// Over Bluetooth every write takes air time from the reports, so that a
 	// game changing its rumble all the time must not send each change.
 	const gap = 10 * time.Millisecond
 	in := d.info()
 	var sent time.Time
+	// A DS4 can accept input before its Bluetooth output is ready. Retry a
+	// failed write even when the profile has a steady light and no rumble.
+	var retry *time.Timer
+	var retryC <-chan time.Time
+	retries := 0
+	defer func() {
+		if retry != nil {
+			retry.Stop()
+		}
+	}()
 	send := func(o Output, timed bool) {
 		if wait := gap - time.Since(sent); in.transport == Bluetooth && wait > 0 {
 			time.Sleep(wait)
@@ -337,9 +382,23 @@ func (s *slot) write(ctx context.Context, d link, short <-chan struct{}) {
 		sent = time.Now()
 		if err := d.write(ctx, o); err == nil {
 			s.outputErr.Store(nil)
+			retries = 0
+			if retry != nil {
+				retry.Stop()
+				retryC = nil
+			}
 		} else if ctx.Err() == nil {
 			e := err.Error()
 			s.outputErr.Store(&e)
+			if in.kind == DualShock4 && in.transport == Bluetooth && !timed && retries < 3 {
+				delay := (150 * time.Millisecond) << retries
+				if retry == nil {
+					retry = time.NewTimer(delay)
+				} else {
+					retry.Reset(delay)
+				}
+				retryC = retry.C
+			}
 		}
 	}
 	// While pulsing, the timer switches the motors, and changes of strength
@@ -370,6 +429,10 @@ func (s *slot) write(ctx context.Context, d link, short <-chan struct{}) {
 	if in.kind == SwitchPro {
 		again = 50 * time.Millisecond // its motors fall silent soon
 	}
+	var audioRequests <-chan audioRequest
+	if audio != nil {
+		audioRequests = audio.pending
+	}
 	t := time.NewTicker(again)
 	defer t.Stop()
 	for {
@@ -382,13 +445,27 @@ func (s *slot) write(ctx context.Context, d link, short <-chan struct{}) {
 			return
 		case <-pulse.C:
 			step()
+		case <-retryC:
+			retryC = nil
+			if !pulsing {
+				retries++
+				step()
+			}
 		case <-s.wake:
+			retries = 0
 			if o := s.output.Load(); pulsing && o.Weak|o.Strong != 0 {
 				continue
 			}
 			step()
 		case <-short:
 			d.askFull()
+		case req := <-audioRequests:
+			if audio.usbInstance != "" {
+				req.result <- audio.routeUSB(req, d.(*device))
+				continue
+			}
+			o := s.output.Load()
+			req.result <- d.(*device).writeDS4Audio(req.ctx, req.report, o != nil && o.Save)
 		case <-t.C:
 			if o := s.output.Load(); !pulsing && o != nil && o.Weak|o.Strong != 0 {
 				step()

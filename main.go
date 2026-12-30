@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"stikku/internal/audio"
 	"stikku/internal/config"
 	"stikku/internal/engine"
 	"stikku/internal/gamepad"
@@ -63,6 +64,15 @@ func main() {
 	eng.Apply(cfg)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	controllerSound := &controllerAudio{ctx: ctx, mon: mon}
+	apply := func(c config.Config) {
+		eng.Apply(c)
+		snapshot := c.Clone()
+		controllerSound.profiles.Store(&snapshot)
+	}
+	controllerSound.profiles.Store(&cfg)
+	var savedConfig atomic.Pointer[config.Config]
+	savedConfig.Store(&cfg)
 	var wg sync.WaitGroup
 	wg.Go(func() { mon.Run(ctx) })
 	wg.Go(func() { eng.Run(ctx) })
@@ -80,13 +90,15 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		f := newForm(cfg, mygo.App.OpenAtLogin(), func(c config.Config) {
-			eng.Apply(c)
+			apply(c)
 			st.save(c)
+			saved := c.Clone()
+			savedConfig.Store(&saved)
 			use(c)
-		}, eng.Apply)
+		}, apply)
 		a := newApp(deps{latest: mon.Latest, engineStatus: eng.Status,
 			testRumble: eng.TestRumble, calibrate: eng.Calibrate, setLogin: mygo.App.SetOpenAtLogin, disconnect: gamepad.Disconnect,
-			check: require.Check, setTheme: setTheme, version: mygo.App.Version(),
+			check: require.Check, setTheme: setTheme, version: mygo.App.Version(), audio: controllerSound, listAudioCables: audio.CableOutputs,
 			install: func(i int, progress func(int)) (bool, error) {
 				if err := eng.Hold(); err != nil {
 					return false, err
@@ -153,12 +165,18 @@ func main() {
 		})
 		if err == nil {
 			tray.OnMenuWillOpen(func() { tray.SetMenu(menu()) })
-			go watchBattery(ctx, mon, tray, &notifyLow, &low, show)
+			go watchBattery(ctx, mon, tray, &notifyLow, &low, show, func(i int, n gamepad.Snapshot) {
+				prefs := savedConfig.Load().Settings(n.ID(), i).Audio
+				if prefs.Notifications && n.Transport == gamepad.Bluetooth {
+					controllerSound.start(i, n, prefs, testSpeaker)
+				}
+			})
 		}
 	})
 	runErr := mygo.App.Run()
 	st.flush()
 	cancel()
+	controllerSound.close()
 	stopped := make(chan struct{})
 	go func() { wg.Wait(); close(stopped) }()
 	select {
@@ -186,7 +204,7 @@ func disconnect(address uint64) {
 }
 
 // watchBattery keeps the tray's text current and tells of a low battery.
-func watchBattery(ctx context.Context, mon *gamepad.Monitor, tray *mygo.Tray, notify *atomic.Bool, limit *atomic.Int32, open func()) {
+func watchBattery(ctx context.Context, mon *gamepad.Monitor, tray *mygo.Tray, notify *atomic.Bool, limit *atomic.Int32, open func(), sound func(int, gamepad.Snapshot)) {
 	var low [gamepad.MaxPlayers]lowBattery
 	last := ""
 	var shown *byte // the icon in the tray
@@ -219,6 +237,7 @@ func watchBattery(ctx context.Context, mon *gamepad.Monitor, tray *mygo.Tray, no
 			if !low[i].check(p, int(limit.Load())) || !notify.Load() {
 				continue
 			}
+			sound(i, p)
 			note := mygo.NewNotification(mygo.NotificationOptions{
 				Title: "Baterai " + playerName(i) + " lemah",
 				Body:  fmt.Sprintf("Tersisa sekitar %d%%. Sambungkan kabel untuk mengisi.", p.State.Battery.Percent),

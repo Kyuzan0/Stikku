@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"stikku/internal/gamepad"
 	"stikku/internal/pad"
 )
 
@@ -28,6 +29,18 @@ type Profile struct {
 	SaveBelow       float64 // the charge at which to, 0 to 1
 	IdleMinutes     float64 // without input before turning off while saving; 0 is never
 	Map             pad.Mapping
+	Audio           Audio
+}
+
+type Audio struct {
+	SpeakerVolume  uint8
+	HeadsetVolume  uint8
+	Output         string // speaker, headset, or auto
+	WindowsOutput  bool
+	Resume         bool
+	CableID        string
+	Communications bool // use Windows default communications output
+	Notifications  bool
 }
 
 // UnmarshalJSON leaves the default for what a file written by an older
@@ -66,7 +79,7 @@ type Config struct {
 
 func NewProfile(name string) Profile {
 	return Profile{Name: name, Color: [3]uint8{0, 64, 255}, Brightness: 1, Save: true, SaveBelow: 0.5, IdleMinutes: 10, LeftDeadzone: 0.08, RightDeadzone: 0.08,
-		Rumble: 1, Map: pad.DefaultMapping()}
+		Rumble: 1, Map: pad.DefaultMapping(), Audio: Audio{SpeakerVolume: 10, HeadsetVolume: 10, Output: "speaker"}}
 }
 
 func Default() Config {
@@ -132,6 +145,13 @@ func Load(path string) (Config, error) {
 func clamp(v *float64, hi float64) { *v = max(0, min(*v, hi)) }
 
 func (p *Profile) fix() {
+	p.Audio.SpeakerVolume = min(p.Audio.SpeakerVolume, gamepad.DS4SpeakerMax)
+	p.Audio.HeadsetVolume = min(p.Audio.HeadsetVolume, gamepad.DS4HeadsetMax)
+	switch p.Audio.Output {
+	case "speaker", "headset", "auto":
+	default:
+		p.Audio.Output = "speaker"
+	}
 	p.Name = strings.TrimSpace(p.Name)
 	clamp(&p.Brightness, 1)
 	clamp(&p.LeftDeadzone, MaxDeadzone)

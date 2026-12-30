@@ -96,10 +96,11 @@ type device struct {
 	buf     []byte
 	outLen  int
 	// featureLen is for askFull.
-	featureLen int
-	seq        byte // of outputs to a DualSense
-	begun      bool // its light bar is set up
-	newer      bool // its motors run the newer way
+	featureLen   int
+	seq          byte // of outputs to a DualSense
+	audioPlaying bool // accessed only by the output writer
+	begun        bool // its light bar is set up
+	newer        bool // its motors run the newer way
 }
 
 func open(path string) (link, error) {
@@ -256,5 +257,10 @@ func (d *device) write(ctx context.Context, o Output) error {
 		}
 		return d.send(ctx, o.dualSense(d.id.transport, d.next(), d.newer))
 	}
-	return d.send(ctx, o.report(d.id.transport))
+	report := o.report(d.id.transport)
+	if d.audioPlaying {
+		report[2] = 0xA0
+		seal(report)
+	}
+	return d.send(ctx, report)
 }

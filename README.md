@@ -34,6 +34,20 @@ Stick tanpa mode XInput (DirectInput saja) belum didukung.
 - **Pengaturan**: cek kebutuhan komputer dan tombol Install, Update, dan Hapus untuk driver, tema, tray, notifikasi, emulasi Xbox 360 (butuh [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0)) dan
   menyembunyikan stick asli (butuh [HidHide](https://github.com/nefarius/HidHide/releases/latest))
 
+## Audio DualShock 4
+
+Buka **Audio** dan pilih stik yang ingin dipakai. Speaker internal telah diuji lewat Bluetooth dan kabel USB pada perangkat yang mendukungnya.
+
+| Koneksi | Cara memutar suara |
+|---|---|
+| Bluetooth, semua suara PC | Pilih **Cerminkan audio** lalu **Mulai audio**. Output utama Windows tetap berbunyi. |
+| Bluetooth, satu game | Pilih **Output Windows** dan **CABLE Input**. Pilih perangkat yang sama di mixer volume game lalu tekan **Mulai audio**. Mode ini memerlukan VB-CABLE. |
+| USB, DS4 V2 | Pilih **Speaker internal** di Stikku dan **Headset Earphone (Wireless Controller)** di Windows. Untuk kembali ke jack, pilih **Headset 3,5 mm** di Stikku. |
+
+Mulai dengan volume rendah. Pada Bluetooth, batas speaker versi beta lama kini setara sekitar 25%. Pada USB, atur volume melalui Windows. Speaker USB memutar kanal kanan.
+
+[Panduan audio](docs/audio.md) menjelaskan pengaturan VB-CABLE, penyambungan ulang, dan tes suara. Jack dan deteksi headset otomatis masih perlu pengujian fisik. Mikrofon Bluetooth belum didukung.
+
 ## Pengembangan
 
 Stikku dibuat dengan Go dan MyGo.

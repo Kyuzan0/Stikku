@@ -120,7 +120,7 @@ func tabs(tab *ui.Signal[int]) {
 			name string
 		}{
 			{iconController, "Controller"}, {iconMonitor, "Monitor"}, {iconSliders, "Kontrol"},
-			{iconKeys, "Tombol"}, {iconGear, "Pengaturan"},
+			{iconKeys, "Tombol"}, {iconGear, "Pengaturan"}, {iconBell, "Audio"},
 		} {
 			on := func() bool { return tab.Get() == i }
 			t.Tab().Label(c.name).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(7), s.Padding(8, 10), s.Radius(6),

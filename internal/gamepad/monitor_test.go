@@ -20,17 +20,22 @@ type hub struct {
 }
 
 type fakeLink struct {
-	h       *hub
-	path    string
-	address uint64
-	gone    chan struct{}
-	deaf    int // requests for full reports to miss, over Bluetooth
+	h             *hub
+	path          string
+	address       uint64
+	gone          chan struct{}
+	deaf          int // requests for full reports to miss, over Bluetooth
+	ds4BT         bool
+	writeFailures int
 }
 
 func (l *fakeLink) info() info {
 	in := info{address: l.address, instance: l.path}
-	if l.short() {
+	if l.short() || l.ds4BT {
 		in.transport = Bluetooth
+	}
+	if l.ds4BT {
+		in.kind = DualShock4
 	}
 	return in
 }
@@ -53,6 +58,10 @@ func (l *fakeLink) read(ctx context.Context) (State, error) {
 func (l *fakeLink) write(_ context.Context, o Output) error {
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
+	if l.writeFailures > 0 {
+		l.writeFailures--
+		return errors.New("Bluetooth output is not ready")
+	}
 	l.h.outs[l.path] = o
 	l.h.log = append(l.h.log, o)
 	return nil
@@ -255,4 +264,29 @@ func TestPulse(t *testing.T) {
 	if h.log[n-1].Strong != 0 {
 		t.Error("the motor is left running")
 	}
+}
+
+func TestDS4BluetoothRetriesSteadyLight(t *testing.T) {
+	h, m, scan := rig(t)
+	h.plug("bt-ds4", 9)
+	h.links["bt-ds4"].ds4BT = true
+	h.links["bt-ds4"].writeFailures = 1
+	color := Output{R: 40, G: 60, B: 90}
+	scan()
+	until(t, "DS4 input before choosing a profile", func() bool {
+		return m.Latest().Players[0].Connected
+	})
+	m.SetOutput(0, color)
+	m.SetOutput(0, color) // an identical profile must not generate another wake
+
+	until(t, "DS4 input while its output is failing", func() bool {
+		n := m.Latest().Players[0]
+		return n.Connected && n.State.Full && n.OutputErr == "Bluetooth output is not ready"
+	})
+	until(t, "DS4 profile reaches the controller and output error clears", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		n := m.Latest().Players[0]
+		return n.Connected && n.OutputErr == "" && h.outs["bt-ds4"] == color
+	})
 }
