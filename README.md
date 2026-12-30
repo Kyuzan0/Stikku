@@ -1,6 +1,20 @@
-# Stikku
+![Stikku — Atur hingga empat stik sekaligus di Windows 64-bit](docs/images/banner.svg)
 
-Aplikasi Windows untuk mengatur stick game, dibuat dengan Go dan MyGo. Sampai 4 stick sekaligus, merek boleh campur.
+<p align="center">
+  <a href="https://github.com/Kyuzan0/Stikku/releases/latest"><img src="docs/images/download.svg" alt="Unduh Stikku untuk Windows" width="238"></a>
+</p>
+
+<p align="center">
+  <a href="#kompatibilitas">Kompatibilitas</a> ·
+  <a href="#fitur">Fitur</a> ·
+  <a href="#pengembangan">Pengembangan</a>
+</p>
+
+Pakai beberapa merek stik sekaligus di satu PC. Stikku menampilkan input dan baterai tiap stik, serta menyimpan profil kontrol untuk perangkat yang mendukungnya.
+
+**Mulai pakai** — Pilih installer `.exe` di halaman rilis atau ekstrak seluruh isi `.zip` dan jalankan `Stikku.exe`.
+
+## Kompatibilitas
 
 | Stick | Dibaca lewat | Lampu warna | Getaran | Baterai | Atur tombol dan deadzone |
 |---|---|---|---|---|---|
@@ -12,6 +26,8 @@ Aplikasi Windows untuk mengatur stick game, dibuat dengan Go dan MyGo. Sampai 4 
 Hanya DualShock 4 yang sudah dicoba dengan stick asli. Yang lain baru diuji dengan laporan tiruan.
 Stick tanpa mode XInput (DirectInput saja) belum didukung.
 
+## Fitur
+
 - **Monitor**: tombol, analog, trigger, touchpad, baterai
 - **Putuskan**: memutus Bluetooth, dari jendela atau tray
 - **Kontrol** dan **Tombol**: setelan tiap stick, disimpan menurut alamat Bluetooth-nya; profil untuk menyalin setelan
@@ -19,6 +35,8 @@ Stick tanpa mode XInput (DirectInput saja) belum didukung.
   menyembunyikan stick asli (butuh [HidHide](https://github.com/nefarius/HidHide/releases/latest))
 
 ## Pengembangan
+
+Stikku dibuat dengan Go dan MyGo.
 
 ```powershell
 go tool mygo dev      # jalankan sambil mengedit

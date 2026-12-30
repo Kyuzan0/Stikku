@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="238" height="44" viewBox="0 0 238 44">
+  <title>Unduh untuk Windows</title>
+  <rect width="238" height="44" rx="10" fill="#214cc3"/>
+  <path d="M26 11v15m-6-6 6 6 6-6M17 27v5h18v-5" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="48" y="28" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="white">Unduh untuk Windows</text>
+</svg>
