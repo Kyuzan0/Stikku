@@ -1,0 +1,31 @@
+# MyGo
+/build/
+/.mygo/
+/mygo_windows_*.syso
+
+# Go binaries
+/*.exe
+*.test
+*.test.exe
+
+# Test coverage and profiling
+coverage.out
+coverage.html
+*.prof
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+
+# System files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
