@@ -29,7 +29,7 @@ Di **Pengaturan → Cek kebutuhan**, Stikku menampilkan versi driver jika tersed
 ## Jika suara tidak terdengar
 
 - **Bluetooth** — Pastikan audio berjalan di tab Audio, periksa mute dan volume Windows, lalu cocokkan nama output game dengan perangkat yang dipilih di Stikku. Coba **Cerminkan audio** untuk memeriksa jalur tanpa VB-CABLE.
-- **USB** — Pilih **Tes speaker USB**. Jika tes berbunyi tetapi game diam, pilih **Headset Earphone (Wireless Controller)** di game. Pastikan kanal kanan tidak dibisukan.
+- **USB** — Pilih **Tes speaker**. Jika tes berbunyi tetapi game diam, pilih **Wireless Controller** di game. Pastikan kanal kanan tidak dibisukan.
 - **Dua stik** — Periksa tab stik yang aktif sebelum mengganti output. Jika stik terputus dan tidak tersambung ulang dalam 10 detik, mulai lagi secara manual.
 
 ## Alat uji
@@ -66,9 +66,18 @@ go run ./tools/ds4audio stream -cable '<ID dari outputs>' -volume 10 -duration 1
 
 ## Speaker dan jack melalui USB
 
-Untuk DS4 V2, pilih stik kabel di tab **Audio**, lalu tekan **Tes speaker USB** atau **Tes jack USB**. Tes memilih jalur dan memutar nada ke perangkat yang sama. Untuk mengganti jalur tanpa nada, tekan **Speaker internal** atau **Headset 3,5 mm**. Untuk suara game, pilih **Headset Earphone (Wireless Controller)** di pengaturan audio game atau Windows. Kedua jalur memakai perangkat Windows yang sama. Atur volume dari Windows. Pada jalur speaker, stik memutar kanal kanan saja.
+Pilih DS4 V2 di tab **Audio**, lalu pilih **Speaker internal**, **Headset 3,5 mm**, atau **Otomatis dari jack**. Tekan **Mulai audio**. VB-CABLE bersifat opsional untuk USB.
 
-Stikku mempertahankan pilihan selama sesi USB dan mencoba memulihkan jack saat keluar. Saat stik disambungkan kembali, pilih ulang jalur speaker. Status menunjukkan perintah yang diterima perangkat. Konfirmasi keluaran fisik dengan mendengarkan nada.
+- **Output Windows → Otomatis** mengikuti output multimedia utama Windows. Saat VB-CABLE menjadi output utama, Stikku menyalin audionya ke USB. Jika perangkat lain dipilih, Stikku menggunakan jalur langsung Wireless Controller. Untuk game dengan output tersendiri, pilih sumber secara manual.
+- **Output Windows → VB-CABLE** meneruskan audio dari kabel virtual yang dipilih ke stik meskipun output utama PC berbeda. Pilih **CABLE Input** yang sama di mixer game dan di Stikku. Speaker memutar kedua kanal dalam mono, headset tetap stereo. Pilihan perangkat VB-CABLE dipakai bersama mode Bluetooth.
+- **Output Windows → Wireless Controller** memakai perangkat Wireless Controller secara langsung. Pilih perangkat tersebut di mixer game atau Windows. Namanya bisa diawali Speakers atau Headset Earphone. Slider aktif mengatur volume perangkat USB untuk semua aplikasi yang memakainya. Speaker hanya memutar kanal kanan.
+- **Cerminkan audio** menyalin output multimedia atau komunikasi Windows ke stik. Pilih perangkat lain sebagai sumber agar audio tidak berulang. Stikku mencampur kedua kanal untuk speaker dan mempertahankan stereo untuk headset. Slider mengatur salinan suaranya.
+
+**Perkuat speaker USB** bersifat opsional dan nonaktif secara bawaan. Turunkan volume sebelum mengaktifkannya. Selama sesi, Stikku menaikkan level speaker perangkat ke 79. Pada VB-CABLE dan pencerminan, penguat adaptif mengurangi frekuensi rendah, mengangkat bagian pelan hingga sekitar 12 dB, dan membatasi puncak sinyal sebelum menerapkan volume pilihan pengguna. Jalur langsung Wireless Controller hanya memakai pengaturan perangkat. Penguat tidak berlaku untuk headset atau nada tes. Turunkan volume bila suara pecah.
+
+**Tes speaker** dan **Tes headset** hanya mengaktifkan jalur selama nada uji. **Hentikan audio** mengakhiri sesi Stikku dan mengembalikan jalur speaker ke jack. Pada mode langsung, Stikku mencoba memulihkan volume sebelumnya jika tidak ada perubahan manual di Windows. Game yang diarahkan ke Wireless Controller tetap menggunakan output tersebut. Pindahkan output game jika diperlukan.
+
+Tekan **Save** agar preferensi tersimpan. Mode USB dan Bluetooth disimpan terpisah. Pilihan speaker atau headset, volume, sumber multimedia atau komunikasi, notifikasi, dan opsi melanjutkan audio dibagikan pada profil stik yang sama. Opsi sambung ulang berlaku untuk sesi aktif saat stik yang sama kembali ke slot yang sama dalam 10 detik.
 
 ## Tes jack melalui terminal
 

@@ -134,15 +134,50 @@ func TestUSBSecondController(t *testing.T) {
 	v.Players[1].Address = 43
 	v.Players[1].Transport = gamepad.USB
 	v.Players[1].Instance = "HID\\VID_054C&PID_09CC&MI_03\\TEST"
-	a, _ := testApp(func() gamepad.View { return v }, engine.Status{})
+	a, saved := testApp(func() gamepad.View { return v }, engine.Status{})
 	a.audio = &controllerAudio{}
 	tt := tester(t, a, audioTab)
 	click(t, tt, "Stick 2")
-	if !tt.HasText("Tes speaker USB") || !tt.HasText("Tes jack USB") || tt.HasText("Cerminkan audio") {
+	if !tt.HasText("Tes speaker") || !tt.HasText("Tes headset") || !tt.HasText("Cerminkan audio") || !tt.HasText("USB · DualShock 4 V2") || tt.HasText("Pindai ulang") {
 		t.Fatal(tt.Texts())
 	}
+	click(t, tt, "Perkuat speaker USB")
+	click(t, tt, "VB-CABLE")
+	if !a.needsCable() || !tt.HasText("Pindai ulang") {
+		t.Fatal(tt.Texts())
+	}
+	a.cables.Set(cableList{Output: []audio.CableEndpoint{{ID: "main", Name: "CABLE Input (VB-Audio Virtual Cable)"}, {ID: "wide", Name: "CABLE In 16ch (VB-Audio Virtual Cable)"}}})
+	tt.Advance(time.Second)
+	click(t, tt, "Save")
+	stored := saved.Settings(v.Players[1].ID(), 1).Audio
+	if !stored.USBBoost || stored.USBSource != "cable" || stored.CableID != "main" || stored.WindowsOutput {
+		t.Fatal(stored)
+	}
 	click(t, tt, "Stick 1")
-	if !tt.HasText("Cerminkan audio") || tt.HasText("Tes speaker USB") {
+	click(t, tt, "Stick 2")
+	if !a.needsCable() || a.selectedCable() != "main" {
+		t.Fatal("USB source lost")
+	}
+	click(t, tt, "Wireless Controller")
+	if a.needsCable() || tt.HasText("Pindai ulang") {
+		t.Fatal("native blocked by cable")
+	}
+	click(t, tt, "Otomatis")
+	click(t, tt, "Cerminkan audio")
+	a.form.audioOutput.Set(audioOutputNames[2])
+	a.form.speakerVolume.Set(39)
+	a.form.audioResume.Set(true)
+	tt.Advance(time.Second)
+	click(t, tt, "Save")
+	prefs := saved.Settings(v.Players[1].ID(), 1).Audio
+	if !prefs.USBMirror || prefs.WindowsOutput || prefs.SpeakerVolume != 39 || !prefs.Resume || prefs.Output != "auto" {
+		t.Fatal(prefs)
+	}
+	if usbSettings(prefs, true, mirrorAudio).Speaker || !usbSettings(prefs, false, mirrorAudio).Speaker {
+		t.Fatal("wrong jack route")
+	}
+	click(t, tt, "Stick 1")
+	if !tt.HasText("Cerminkan audio") || tt.HasText("USB · DualShock 4 V2") {
 		t.Fatal(tt.Texts())
 	}
 }
@@ -204,5 +239,24 @@ func TestCablePairSelection(t *testing.T) {
 	tt.Advance(time.Second)
 	if a.selectedCable() != "wide" {
 		t.Fatal("explicit 16-channel selection overridden")
+	}
+}
+
+func TestUSBResumeIdentity(t *testing.T) {
+	n := gamepad.Snapshot{Connected: true, Transport: gamepad.USB, Kind: gamepad.DualShock4, Address: 42, Instance: "HID\\VID_054C&PID_09CC&MI_03\\TEST", State: gamepad.State{Full: true}}
+	id := n.ID()
+	latest := func() gamepad.Snapshot { return n }
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if got, err := waitForUSB(ctx, id, latest); err != nil || got != n {
+		t.Fatal(got, err)
+	}
+	n.Address++
+	if _, err := waitForUSB(ctx, id, latest); err == nil || ctx.Err() != nil {
+		t.Fatal("replacement accepted")
+	}
+	cancel()
+	if _, err := waitForUSB(ctx, id, latest); err != context.Canceled {
+		t.Fatal(err)
 	}
 }

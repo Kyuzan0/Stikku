@@ -43,8 +43,17 @@ func containerID(instance string) (windows.GUID, error) {
 	return id, nil
 }
 
+var ErrUSBEndpointMissing = fmt.Errorf("output USB untuk DS4 yang dipilih tidak ditemukan")
+
 func TestUSBHeadset(ctx context.Context) error { return TestUSBDevice(ctx, "") }
 func TestUSBDevice(ctx context.Context, selectedInstance string) error {
+	return withUSB(selectedInstance, func(_ *wca.IMMDeviceEnumerator, d *wca.IMMDevice, _ string) error { return renderUSBTone(ctx, d, 1) })
+}
+
+func CheckUSB(instance string) error {
+	return withUSB(instance, func(_ *wca.IMMDeviceEnumerator, _ *wca.IMMDevice, _ string) error { return nil })
+}
+func withUSB(selectedInstance string, use func(*wca.IMMDeviceEnumerator, *wca.IMMDevice, string) error) error {
 	devices, err := gamepad.DS4AudioDevices()
 	if err != nil {
 		return err
@@ -58,7 +67,7 @@ func TestUSBDevice(ctx context.Context, selectedInstance string) error {
 		}
 	}
 	if countUSB != 1 {
-		return fmt.Errorf("connect exactly one DS4 V2 via USB for this test")
+		return fmt.Errorf("DS4 V2 USB tidak ditemukan atau pilihan stik tidak unik")
 	}
 	target, err := containerID(instance)
 	if err != nil {
@@ -114,14 +123,9 @@ func TestUSBDevice(ctx context.Context, selectedInstance string) error {
 		}
 	}
 	if selected == nil {
-		return fmt.Errorf("output USB untuk DS4 yang dipilih tidak ditemukan")
+		return ErrUSBEndpointMissing
 	}
-	fmt.Printf("Testing Windows playback on %s\n", label)
-	if err := renderUSBTone(ctx, selected); err != nil {
-		return err
-	}
-	fmt.Println("Windows finished playback. Confirm the tone on the headset.")
-	return nil
+	return use(enumerator, selected, label)
 }
 
 func endpointName(endpoint *wca.IMMDevice) (string, error) {
@@ -133,7 +137,7 @@ func endpointName(endpoint *wca.IMMDevice) (string, error) {
 	return readAudioProperty(store, &wca.PKEY_Device_FriendlyName)
 }
 
-func renderUSBTone(ctx context.Context, endpoint *wca.IMMDevice) error {
+func renderUSBTone(ctx context.Context, endpoint *wca.IMMDevice, level float32) error {
 	const rate = 48000
 	client, err := activateAudioClient(endpoint)
 	if err != nil {
@@ -170,7 +174,7 @@ func renderUSBTone(ctx context.Context, endpoint *wca.IMMDevice) error {
 	pcm := unsafe.Slice((*int16)(unsafe.Pointer(data)), length*2)
 	for i := range length {
 		fade := min(1, float64(min(i, length-1-i))/480)
-		value := int16(2000 * fade * math.Sin(2*math.Pi*440*float64(i)/rate))
+		value := int16(2000 * float64(level) * fade * math.Sin(2*math.Pi*440*float64(i)/rate))
 		pcm[2*i], pcm[2*i+1] = value, value
 	}
 	if err := renderer.ReleaseBuffer(length, 0); err != nil {

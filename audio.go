@@ -78,17 +78,13 @@ const (
 	mirrorAudio audioAction = iota
 	testSpeaker
 	testHeadset
-	testUSB
-	testUSBSpeaker
-	useUSBSpeaker
-	useUSBJack
 )
 
 func (a *controllerAudio) start(player int, n gamepad.Snapshot, prefs config.Audio, action audioAction) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed || a.cancel[player] != nil || !n.Connected || n.Kind != gamepad.DualShock4 ||
-		(action >= testUSB) != (n.Transport == gamepad.USB) {
+		(n.Transport == gamepad.USB && !n.USBRouting()) {
 		return
 	}
 	id := n.ID()
@@ -97,14 +93,17 @@ func (a *controllerAudio) start(player int, n gamepad.Snapshot, prefs config.Aud
 	a.state[player] = audioStatus{ID: id, Text: "Menyiapkan audio…", Running: true, Streaming: action == mirrorAudio}
 	a.wg.Go(func() {
 		defer stop()
-		err := a.run(ctx, player, id, n.Instance, prefs, action)
+		var err error
+		if n.Transport == gamepad.USB {
+			err = a.runUSB(ctx, player, n, prefs, action)
+		} else {
+			err = a.run(ctx, player, id, prefs, action)
+		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		text := "Audio berhenti."
 		if err != nil && !errors.Is(err, context.Canceled) {
 			text = err.Error()
-		} else if err == nil && (action == useUSBSpeaker || action == useUSBJack) {
-			text = "Jalur USB dipilih. Atur volume dari Windows."
 		} else if err == nil && action != mirrorAudio {
 			text = "Nada uji selesai dikirim."
 		}
@@ -113,21 +112,7 @@ func (a *controllerAudio) start(player int, n gamepad.Snapshot, prefs config.Aud
 	})
 }
 
-func (a *controllerAudio) run(ctx context.Context, player int, id, instance string, prefs config.Audio, action audioAction) error {
-	if action >= testUSB {
-		if err := a.mon.RouteUSB(ctx, player, id, instance, action == testUSBSpeaker || action == useUSBSpeaker); err != nil {
-			return err
-		}
-		if action == useUSBSpeaker || action == useUSBJack {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-		return audio.TestUSBDevice(ctx, instance)
-	}
+func (a *controllerAudio) run(ctx context.Context, player int, id string, prefs config.Audio, action audioAction) error {
 	settings := func() gamepad.DS4AudioSettings {
 		current := prefs
 		if c := a.profiles.Load(); action == mirrorAudio && c != nil {
@@ -256,7 +241,7 @@ func (a *app) audioPane() {
 	start := func(action audioAction) {
 		i, n := a.selectedAudioPlayer()
 		prefs := f.readAudio()
-		if action == mirrorAudio && prefs.WindowsOutput {
+		if action == mirrorAudio && a.needsCable() {
 			prefs.CableID = a.selectedCable()
 			if prefs.CableID == "" {
 				return
@@ -274,40 +259,37 @@ func (a *app) audioPane() {
 			ui.Show(isDS4, func() {
 				ui.Column().Style(card, s.Gap(12)).Children(func() {
 					titled(iconBell, "Audio DualShock 4")
-					ui.Show(usb, func() {
-						ui.Show(func() bool { _, n := a.selectedAudioPlayer(); return n.USBRouting() }, func() {
+					ui.Show(func() bool { _, n := a.selectedAudioPlayer(); return !usb() || n.USBRouting() }, func() {
+						ui.Show(usb, func() {
+							ui.Text("USB · DualShock 4 V2").Style(muted)
+							ui.Segmented(f.usbMode, "Cerminkan audio", "Output Windows").Label("Mode audio").Disabled(running)
+							ui.Show(func() bool { return f.usbMode.Get() == 0 }, func() {
+								ui.Select(f.audioSource, ui.NewSignalFunc(audioSourceNames, slices.Equal)).Label("Sumber").Disabled(running)
+								ui.Text("Pilih output PC lain sebagai sumber. Speaker stik memutar kedua kanal dalam mono.").Style(muted)
+							}, func() {
+								a.usbSourcePane(running)
+							})
+						}, func() {
 							ui.Text(func() string {
 								_, n := a.selectedAudioPlayer()
-								if n.USBSpeaker {
-									return "Output USB · Speaker internal"
+								if !n.State.Full {
+									return "Bluetooth tersambung · Menunggu laporan lengkap DS4…"
 								}
-								return "Output USB · Headset 3,5 mm"
-							}).Style(s.FontWeight(s.Bold))
-							ui.Text("Pilih Headset Earphone (Wireless Controller) di Windows untuk kedua output. Atur volume dari Windows. VB-CABLE tidak diperlukan.").Style(muted)
-							ui.Row().Style(s.Gap(8)).Children(func() {
-								ui.Button("Speaker internal").Disabled(running).OnClick(func() { start(useUSBSpeaker) })
-								ui.Button("Headset 3,5 mm").Disabled(running).OnClick(func() { start(useUSBJack) })
-							})
-							ui.Row().Style(s.Gap(8)).Children(func() {
-								ui.PrimaryButton("Tes speaker USB").Disabled(running).OnClick(func() { start(testUSBSpeaker) })
-								ui.Button("Tes jack USB").Disabled(running).OnClick(func() { start(testUSB) })
-							})
-							ui.Text("Tes memilih output dan mempertahankannya selama stik tersambung dan Stikku berjalan. Speaker memakai kanal kanan.").Style(muted)
-						}, func() { ui.Text("Pengalihan audio USB memerlukan DualShock 4 V2 (054C:09CC).").Style(muted) })
-					}, func() {
-						ui.Text(func() string {
-							_, n := a.selectedAudioPlayer()
-							if !n.State.Full {
-								return "Bluetooth tersambung · Menunggu laporan lengkap DS4…"
-							}
-							if n.OutputErr != "" {
-								return "Gangguan output Bluetooth · " + n.OutputErr
-							}
-							return "Bluetooth tersambung · Input lengkap"
-						}).Style(muted)
-						a.audioSourcePane(running)
+								if n.OutputErr != "" {
+									return "Gangguan output Bluetooth · " + n.OutputErr
+								}
+								return "Bluetooth tersambung · Input lengkap"
+							}).Style(muted)
+							a.audioSourcePane(running)
+						})
 						ui.Select(f.audioOutput, ui.NewSignalFunc(audioOutputNames, slices.Equal)).Label("Output DS4")
 						slider("Volume speaker", f.speakerVolume, 0, gamepad.DS4SpeakerMax, 1, func(v float64) string { return fmt.Sprintf("%.0f%%", v*100/gamepad.DS4SpeakerMax) })
+						ui.Show(usb, func() {
+							ui.Switch(f.usbBoost, "Perkuat speaker USB")
+							ui.Show(f.usbBoost.Get, func() {
+								ui.Text("Mulai dengan volume rendah. Penguat adaptif mengangkat suara pelan di VB-CABLE dan mode cermin. Headset tetap normal.").Style(muted)
+							})
+						})
 						slider("Volume headset", f.headsetVolume, 0, gamepad.DS4HeadsetMax, 1, func(v float64) string { return fmt.Sprintf("%.0f%%", v*100/gamepad.DS4HeadsetMax) })
 						ui.Text("Mulai dari 25% dan naikkan perlahan. Volume dan mute Windows juga berlaku.").Style(muted)
 						ui.Switch(f.audioResume, "Lanjutkan audio jika DS4 tersambung kembali dalam 10 detik").Disabled(running)
@@ -331,14 +313,14 @@ func (a *app) audioPane() {
 							})
 						}, func() {
 							ui.PrimaryButton("Mulai audio").Disabled(func() bool {
-								return running() || f.audioMode.Get() == 1 && a.selectedCable() == ""
+								return running() || a.needsCable() && a.selectedCable() == ""
 							}).OnClick(func() { start(mirrorAudio) })
 							ui.Row().Style(s.Gap(8)).Children(func() {
 								ui.Button("Tes speaker").Disabled(running).OnClick(func() { start(testSpeaker) })
 								ui.Button("Tes headset").Disabled(running).OnClick(func() { start(testHeadset) })
 							})
 						})
-					})
+					}, func() { ui.Text("Pengalihan audio USB memerlukan DualShock 4 V2 (054C:09CC).").Style(muted) })
 					ui.Show(func() bool { return status().Text != "" }, func() {
 						ui.Text(func() string { return status().Text }).Style(muted)
 					})

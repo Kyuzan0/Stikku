@@ -150,8 +150,7 @@ func (a *app) view() {
 	})
 	a.form.appWatch(a.setTheme)
 	ui.Watch(func() string {
-		_, n := a.selectedAudioPlayer()
-		if a.tab.Get() != audioTab || !n.Connected || n.Kind != gamepad.DualShock4 || n.Transport != gamepad.Bluetooth || a.form.audioMode.Get() != 1 || a.form.audioCable.Get() != "" {
+		if a.tab.Get() != audioTab || !a.needsCable() || a.form.audioCable.Get() != "" {
 			return ""
 		}
 		return a.selectedCable()

@@ -86,7 +86,7 @@ func (v *volumeControls) gain() (float32, error) {
 // Preserve the previous curve through 20. Higher levels use hardware gain only.
 func sliderGain(level byte) float32 { return float32(min(level, 20)) / 20 }
 
-// Leave headroom for SBC peaks. Do not amplify PCM above unity.
+// Soft-limit peaks before conversion to 16-bit PCM, including boosted USB audio.
 func limitedSample(v int16, gain float32) int16 {
 	x := float32(v) * gain
 	const knee = 29000

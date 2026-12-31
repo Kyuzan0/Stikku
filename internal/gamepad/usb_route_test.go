@@ -34,6 +34,12 @@ func TestRouteUSBIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if b := usbSpeakerReport(60); b[22] != 60 || b[1] != 0x80 {
+		t.Fatal(b)
+	}
+	if b := usbSpeakerReport(255); b[22] != 79 || b[1] != 0x80 {
+		t.Fatal(b)
+	}
 	if b := usbVolume(); b[1] != 0x80 || b[22] != 20 || b[23] != 0x85 {
 		t.Fatal(b)
 	}

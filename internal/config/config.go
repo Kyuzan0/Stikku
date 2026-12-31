@@ -37,6 +37,9 @@ type Audio struct {
 	HeadsetVolume  uint8
 	Output         string // speaker, headset, or auto
 	WindowsOutput  bool
+	USBBoost       bool
+	USBMirror      bool
+	USBSource      string // empty: automatic, native, or cable
 	Resume         bool
 	CableID        string
 	Communications bool // use Windows default communications output

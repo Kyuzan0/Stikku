@@ -33,28 +33,28 @@ type form struct {
 	target  target
 	rev     *ui.Signal[int] // counts changes of the controllers' settings
 
-	profiles                        *ui.Signal[[]string]
-	profile, saveAs, saveErr        *ui.Signal[string]
-	nick                            *ui.Signal[string]
-	pulse, small                    *ui.Signal[bool] // which motors pulse
-	saver                           *ui.Signal[bool]
-	saveBelow, idle                 *ui.Signal[float64]
-	color                           *ui.Signal[s.Color]
-	bright, rumble                  *ui.Signal[float64]
-	left, right, trigger            *ui.Signal[float64]
-	keys                            [pad.Buttons]*ui.Signal[string]
-	emulate, hide, tray, battery    *ui.Signal[bool]
-	low                             *ui.Signal[float64]
-	theme                           *ui.Signal[int]
-	appDirty                        *ui.Signal[bool] // the app's own settings are edited
-	login                           *ui.Signal[bool]
-	loginErr                        *ui.Signal[string]
-	speakerVolume, headsetVolume    *ui.Signal[float64]
-	audioOutput, audioSource        *ui.Signal[string]
-	audioNotifications, audioResume *ui.Signal[bool]
-	audioMode                       *ui.Signal[int]
-	audioCable                      *ui.Signal[string]
-	loginNow                        bool // what Windows has
+	profiles                                  *ui.Signal[[]string]
+	profile, saveAs, saveErr                  *ui.Signal[string]
+	nick                                      *ui.Signal[string]
+	pulse, small                              *ui.Signal[bool] // which motors pulse
+	saver                                     *ui.Signal[bool]
+	saveBelow, idle                           *ui.Signal[float64]
+	color                                     *ui.Signal[s.Color]
+	bright, rumble                            *ui.Signal[float64]
+	left, right, trigger                      *ui.Signal[float64]
+	keys                                      [pad.Buttons]*ui.Signal[string]
+	emulate, hide, tray, battery              *ui.Signal[bool]
+	low                                       *ui.Signal[float64]
+	theme                                     *ui.Signal[int]
+	appDirty                                  *ui.Signal[bool] // the app's own settings are edited
+	login                                     *ui.Signal[bool]
+	loginErr                                  *ui.Signal[string]
+	speakerVolume, headsetVolume              *ui.Signal[float64]
+	audioOutput, audioSource                  *ui.Signal[string]
+	audioNotifications, audioResume, usbBoost *ui.Signal[bool]
+	audioMode, usbMode, usbSource             *ui.Signal[int]
+	audioCable                                *ui.Signal[string]
+	loginNow                                  bool // what Windows has
 }
 
 func newForm(c config.Config, login bool, changed, preview func(config.Config)) *form {
@@ -72,8 +72,8 @@ func newForm(c config.Config, login bool, changed, preview func(config.Config)) 
 		low: ui.NewSignal(0.0), theme: ui.NewSignal(0), appDirty: ui.NewSignal(false),
 		speakerVolume: ui.NewSignal(10.0), headsetVolume: ui.NewSignal(10.0),
 		audioOutput: ui.NewSignal(audioOutputNames[0]), audioSource: ui.NewSignal(audioSourceNames[0]),
-		audioNotifications: ui.NewSignal(false), audioResume: ui.NewSignal(false),
-		audioMode: ui.NewSignal(0), audioCable: ui.NewSignal(""),
+		audioNotifications: ui.NewSignal(false), audioResume: ui.NewSignal(false), usbBoost: ui.NewSignal(false),
+		audioMode: ui.NewSignal(0), usbMode: ui.NewSignal(1), usbSource: ui.NewSignal(0), audioCable: ui.NewSignal(""),
 		login: ui.NewSignal(login), loginErr: ui.NewSignal(""), loginNow: login,
 	}
 	for i := range f.keys {
@@ -97,6 +97,12 @@ func (f *form) show(p config.Profile) {
 	}
 	f.audioNotifications.Set(p.Audio.Notifications)
 	f.audioResume.Set(p.Audio.Resume)
+	f.usbBoost.Set(p.Audio.USBBoost)
+	f.usbSource.Set(max(0, slices.Index(usbSources, p.Audio.USBSource)))
+	f.usbMode.Set(1)
+	if p.Audio.USBMirror {
+		f.usbMode.Set(0)
+	}
 	f.audioMode.Set(0)
 	if p.Audio.WindowsOutput {
 		f.audioMode.Set(1)
@@ -517,7 +523,7 @@ func (f *form) readAudio() config.Audio {
 	return config.Audio{
 		SpeakerVolume: uint8(f.speakerVolume.Get()), HeadsetVolume: uint8(f.headsetVolume.Get()),
 		Output: audioOutputValues[index], Communications: f.audioSource.Get() == audioSourceNames[1],
-		Notifications: f.audioNotifications.Get(), Resume: f.audioResume.Get(),
-		WindowsOutput: f.audioMode.Get() == 1, CableID: f.audioCable.Get(),
+		Notifications: f.audioNotifications.Get(), Resume: f.audioResume.Get(), USBBoost: f.usbBoost.Get(),
+		USBSource: usbSources[f.usbSource.Get()], USBMirror: f.usbMode.Get() == 0, WindowsOutput: f.audioMode.Get() == 1, CableID: f.audioCable.Get(),
 	}
 }

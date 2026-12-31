@@ -167,7 +167,7 @@ func main() {
 			tray.OnMenuWillOpen(func() { tray.SetMenu(menu()) })
 			go watchBattery(ctx, mon, tray, &notifyLow, &low, show, func(i int, n gamepad.Snapshot) {
 				prefs := savedConfig.Load().Settings(n.ID(), i).Audio
-				if prefs.Notifications && n.Transport == gamepad.Bluetooth {
+				if prefs.Notifications && (n.Transport == gamepad.Bluetooth || n.USBRouting()) {
 					controllerSound.start(i, n, prefs, testSpeaker)
 				}
 			})

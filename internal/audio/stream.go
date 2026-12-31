@@ -223,7 +223,7 @@ func streamEndpoint(ctx context.Context, send Sender, output gamepad.DS4AudioOut
 	})
 }
 
-func (s *loopbackSource) next(ctx context.Context, dst []byte) error {
+func (s *loopbackSource) drain(ctx context.Context) error {
 	for ctx.Err() == nil {
 		var count uint32
 		if err := s.capture.GetNextPacketSize(&count); err != nil {
@@ -248,6 +248,12 @@ func (s *loopbackSource) next(ctx context.Context, dst []byte) error {
 		}
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+func (s *loopbackSource) next(ctx context.Context, dst []byte) error {
+	if err := s.drain(ctx); err != nil {
 		return err
 	}
 	clear(s.pcm[:])

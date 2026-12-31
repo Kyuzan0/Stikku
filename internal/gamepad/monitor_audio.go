@@ -11,9 +11,10 @@ import (
 )
 
 type audioRequest struct {
-	ctx    context.Context
-	report []byte
-	result chan error
+	usbLevel byte
+	ctx      context.Context
+	report   []byte
+	result   chan error
 }
 
 // An audio connection belongs to a single open HID handle, not to the slot
@@ -107,7 +108,10 @@ func ds4RouteVolume(route DS4AudioOutput, volume byte) []byte {
 }
 
 func (c *audioConnection) write(ctx context.Context, report []byte) error {
-	req := audioRequest{ctx: ctx, report: append([]byte(nil), report...), result: make(chan error, 1)}
+	return c.submit(ctx, report, 0)
+}
+func (c *audioConnection) submit(ctx context.Context, report []byte, level byte) error {
+	req := audioRequest{ctx: ctx, usbLevel: level, report: append([]byte(nil), report...), result: make(chan error, 1)}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

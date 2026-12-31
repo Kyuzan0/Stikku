@@ -42,9 +42,9 @@ Buka **Audio** dan pilih stik yang ingin dipakai. Speaker internal telah diuji l
 |---|---|
 | Bluetooth, semua suara PC | Pilih **Cerminkan audio** lalu **Mulai audio**. Output utama Windows tetap berbunyi. |
 | Bluetooth, satu game | Pilih **Output Windows** dan **CABLE Input**. Pilih perangkat yang sama di mixer volume game lalu tekan **Mulai audio**. Mode ini memerlukan VB-CABLE. |
-| USB, DS4 V2 | Pilih **Speaker internal** di Stikku dan **Headset Earphone (Wireless Controller)** di Windows. Untuk kembali ke jack, pilih **Headset 3,5 mm** di Stikku. |
+| USB, DS4 V2 | Pilih **Output Windows** untuk sumber otomatis, Wireless Controller langsung, atau VB-CABLE. Gunakan **Cerminkan audio** untuk menyalin suara PC. Pilih output stik dan tekan **Mulai audio**. |
 
-Mulai dengan volume rendah. Pada Bluetooth, batas speaker versi beta lama kini setara sekitar 25%. Pada USB, atur volume melalui Windows. Speaker USB memutar kanal kanan.
+Mulai dengan volume rendah. Pada Bluetooth, batas speaker versi beta lama kini setara sekitar 25%. Pada USB, slider mengatur volume perangkat dalam mode langsung atau volume salinan saat mencerminkan audio.
 
 [Panduan audio](docs/audio.md) menjelaskan pengaturan VB-CABLE, penyambungan ulang, dan tes suara. Jack dan deteksi headset otomatis masih perlu pengujian fisik. Mikrofon Bluetooth belum didukung.
 
